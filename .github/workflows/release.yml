@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: 2026 Jiri Vyskocil
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Package extension
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Attach the installable ZIP from the released sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+$ ]]
+          gh release download "$TAG" --archive=zip --output source.zip
+          unzip -q source.zip
+          cd */extension
+          uuid=$(jq -er .uuid metadata.json)
+          [[ "$uuid" == "computemcp-gateway@electric-sheeple.github.io" ]]
+          zip -j "$uuid.shell-extension.zip" metadata.json *.js ../LICENSE
+          gh release upload "$TAG" "$uuid.shell-extension.zip"
