@@ -1,0 +1,55 @@
+#!/usr/bin/python3
+# SPDX-FileCopyrightText: 2026 Jiri Vyskocil
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Stand in for both user-session commands in the isolated Shell smoke test."""
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+home = Path.home()
+if Path(sys.argv[0]).name == "systemctl":
+    assert sys.argv[1:3] == ["--user", "show"]
+    print("active")
+    sys.exit()
+
+assert sys.argv[1] == "--json"
+command = sys.argv[2]
+if command == "status" and (home / "hang").exists():
+    (home / "pid").write_text(str(os.getpid()))
+    (home / "pid").rename(home / "waiting")
+    time.sleep(20)
+mutations = {
+    "reload": [],
+    "target-disable": ["--", "example-target"],
+    "approve": ["--", "012345abcdef"],
+    "client-revoke": ["--fingerprint", "sha256:0123456789ab", "--", "example-client"],
+}
+if command in mutations:
+    assert sys.argv[3:] == mutations[command]
+    (home / command).touch()
+
+created = Path(__file__).stat().st_mtime
+print(json.dumps({
+    "status": {"targets": [{
+        "name": "example-target", "state": "connected", "clients": 0, "enabled": True,
+    }]},
+    "clients": {"clients": [{
+        "name": "example-client", "targets": ["example-target"], "allow_all": False,
+        "token_fingerprint": "sha256:0123456789ab", "session_count": 0, "can_revoke": True,
+    }]},
+    "enrollments": {"pending": [{
+        "request_id": "012345abcdef", "client_id": "example-request", "targets": ["example-target"],
+        "label": "Example", "source": "example", "status": "pending",
+        "created_at": created, "expires_at": created + 180,
+    }]},
+    "reload": {"report": {}},
+    "approve": {
+        "request_id": "012345abcdef", "client_id": "example-request",
+        "status": "approved", "targets": ["example-target"],
+    },
+    "target-disable": {},
+    "client-revoke": {},
+}[command]))
