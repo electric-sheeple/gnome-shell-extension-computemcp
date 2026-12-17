@@ -52,9 +52,9 @@ desktops still need hands-on validation.
   a standard non-admin enrollment and closes its sessions, not its jobs.
   Do not reassign the client ID to someone else: job ownership persists.
 
-Disable, enable and revoke require a loopback connection and the gateway's
-local `operator.token`. The gateway owns all policy and persistence. No
-clearance daemon is required.
+Disable, enable and revoke require the same gateway admin privileges as
+enrollment approval. The extension leaves authentication to `gatewayctl`.
+No clearance daemon is required.
 
 The menu opens from cached state and refreshes asynchronously. A timeout is
 not proof that an action failed: check the resulting state before trying
