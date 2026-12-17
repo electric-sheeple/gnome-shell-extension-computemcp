@@ -27,13 +27,45 @@ export function targetState(target) {
     return target.state;
 }
 
+// Only multi-job routes publish this key, even when there is no shared job.
+export function isSlurm(target) {
+    return Object.hasOwn(target, 'shared_job_id');
+}
+
 export function targetActions(target) {
     if (target.enabled === false)
-        return ['Enable'];
-    const actions = [target.state === 'connected' ? 'Refresh' : 'Connect', 'Stop'];
+        return [['Enable', 'target-enable']];
+    const connected = target.state === 'connected';
+    const actions = [];
+    if (!isSlurm(target)) {
+        actions.push(connected ? ['Refresh', 'target-refresh'] : ['Connect', 'target-connect']);
+        actions.push(['Stop', 'target-stop']);
+    } else if (connected) {
+        actions.push(target.shared_job_id
+            ? ['Refresh', 'target-refresh'] : ['Start Shared', 'target-shared']);
+        actions.push(['Detach', 'target-stop']);
+    } else if (!target.awaiting_factor) {
+        actions.push(['Open Route', 'target-open']);
+    }
     if (target.enabled === true)
-        actions.push('Disable');
+        actions.push(['Disable', 'target-disable']);
     return actions;
+}
+
+function jobState(job) {
+    if (job.state === 'submission_unknown')
+        return 'submission unknown';
+    return ['submitting', 'pending', 'starting', 'ready', 'stopping', 'terminal'].includes(job.state)
+        ? job.state : 'unknown';
+}
+
+export function jobLabels(jobs) {
+    return jobs.filter(job => validName(job.target) && job.state !== 'terminal').map(job => {
+        const privateLabel = validName(job.owner) ? `private: ${job.owner}` : 'private';
+        const owner = job.kind === 'shared' ? 'shared' : privateLabel;
+        const id = /^[0-9]+$/.test(job.slurm_job_id) ? ` #${job.slurm_job_id}` : '';
+        return `${job.target}${id} · ${owner} · ${jobState(job)}`;
+    });
 }
 
 export async function decide(commands, row, action) {
@@ -77,6 +109,11 @@ export class Gateway {
         }
     }
 
+    // Unlike status, job-list can poll the scheduler. Only ask on demand.
+    refreshJobs() {
+        this.#read('jobs', async () => jobLabels((await this.#commands.ctl('job-list')).jobs));
+    }
+
     async #read(key, load) {
         if (this.#reads.has(key))
             return;
@@ -97,15 +134,23 @@ export class Gateway {
         this.#busy.add(key);
         try {
             const result = await action(this.#commands);
-            if (this.#commands && result?.awaiting_factor)
+            if (!this.#commands)
+                return;
+            if (result?.awaiting_factor)
                 notify('A second factor is required. Use gatewayctl with --2fa.');
+            else if (result?.settings_conflict)
+                notify('A shared job already exists with different settings. It was not replaced.');
+            else if (result?.job)
+                notify(`Shared job: ${jobState(result.job)}.`);
         } catch (error) {
             if (this.#commands)
                 notify(`Outcome unknown. ${error.message} Check the current state before retrying.`);
         } finally {
             this.#busy.delete(key);
             if (this.#commands) {
-                this.#reads.clear();
+                // The read-only jobs snapshot is requested by its submenu, not refresh().
+                for (const list of ['service', ...Object.keys(lists)])
+                    this.#reads.delete(list);
                 this.refresh(true);
             }
         }

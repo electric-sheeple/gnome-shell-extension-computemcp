@@ -14,7 +14,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import {Commands} from './commands.js';
-import {Gateway, accessText, decide, targetActions, targetState} from './gateway.js';
+import {Gateway, accessText, decide, isSlurm, targetActions, targetState} from './gateway.js';
 
 const ICON = {
     active: 'network-server-symbolic',
@@ -29,6 +29,7 @@ const ICON = {
 
 const sections = {
     targets: ['Targets', 'computer-symbolic', 'No targets'],
+    jobs: ['Slurm Jobs', 'view-list-symbolic', 'No active jobs'],
     pending: ['Enrollments', 'contact-new-symbolic', 'No pending requests'],
     clients: ['Clients', 'system-users-symbolic', 'No clients'],
 };
@@ -42,6 +43,21 @@ function submenu(menu, label, icon) {
 
 function placeholder(menu, text) {
     menu.addMenuItem(new PopupMenu.PopupMenuItem(text, {reactive: false, can_focus: false}));
+}
+
+function targetHint(row) {
+    if (row.enabled === false)
+        return 'Enable restores existing grants without connecting.';
+    if (!isSlurm(row))
+        return 'Stop disconnects the target and runs its stop hook, if configured.';
+    if (row.awaiting_factor)
+        return `Use computeMCP-gatewayctl target-open --2fa ${row.name}`;
+    if (row.state !== 'connected')
+        return 'Opening the Slurm route does not submit a job.';
+    const shared = row.shared_job_id
+        ? 'A shared job exists. Check Slurm Jobs for its state.'
+        : 'Start Shared requests a Slurm allocation for all clients of this target.';
+    return `${shared} Detaching leaves jobs running.`;
 }
 
 export default class ComputeMCP extends Extension {
@@ -65,7 +81,7 @@ export default class ComputeMCP extends Extension {
                 const run = () => this._run('service', c => action === 'reload'
                     ? c.ctl('reload') : c.manage(action));
                 if (action === 'stop' || action === 'restart')
-                    this._ask(`${label} gateway?`, 'All clients will be disconnected.', [[label, run]]);
+                    this._ask(`${label} gateway?`, 'Clients will disconnect. Slurm jobs will keep running.', [[label, run]]);
                 else
                     run();
             }, icon);
@@ -75,8 +91,14 @@ export default class ComputeMCP extends Extension {
         for (const [key, [title, icon]] of Object.entries(sections)) {
             const item = submenu(menu, title, icon);
             this._lists[key] = {item};
+            item.visible = key !== 'jobs';
             placeholder(item.menu, 'Checking…');
             item.menu.connect('open-state-changed', (_menu, open) => {
+                if (open && key === 'jobs') {
+                    item.menu.removeAll();
+                    placeholder(item.menu, 'Checking…');
+                    this._gateway.refreshJobs();
+                }
                 if (!open && this._lists?.[key].deferred)
                     this._fill(key);
             });
@@ -115,7 +137,7 @@ export default class ComputeMCP extends Extension {
 
         const list = this._lists[key];
         // Don't move an actionable row under the pointer during a refresh.
-        list.deferred = list.item.menu.isOpen && (list.deferred || list.rows?.length > 0);
+        list.deferred = key !== 'jobs' && list.item.menu.isOpen && (list.deferred || list.rows?.length > 0);
         list.rows = value;
         if (!list.deferred)
             this._fill(key);
@@ -126,16 +148,26 @@ export default class ComputeMCP extends Extension {
         const {item, rows} = list;
         const [title, icon, empty] = sections[key];
         list.deferred = false;
-        item.label.text = rows ? `${title} (${rows.length})` : `${title} · unavailable`;
+        if (key === 'targets')
+            this._lists.jobs.item.visible = !!rows?.some(isSlurm);
+        if (key !== 'jobs')
+            item.label.text = rows ? `${title} (${rows.length})` : `${title} · unavailable`;
         item.menu.removeAll();
         if (!rows?.length) {
             placeholder(item.menu, rows ? empty : 'Gateway or gatewayctl unavailable');
             return;
         }
+        if (key === 'jobs') {
+            placeholder(item.menu, 'Last reported state · may be cached');
+            for (const label of rows)
+                placeholder(item.menu, label);
+            return;
+        }
         for (const row of rows) {
             if (key === 'targets') {
                 const state = targetState(row);
-                item.menu.addAction(`${row.name} · ${state}`, () => this._target(row),
+                const status = isSlurm(row) ? `route ${state}` : state;
+                item.menu.addAction(`${row.name} · ${status}`, () => this._target(row),
                     ICON[state] ?? 'content-loading-symbolic');
             } else if (key === 'pending') {
                 item.menu.addAction(row.client_id, () => this._request(row), icon);
@@ -152,14 +184,13 @@ export default class ComputeMCP extends Extension {
 
     _target(row) {
         const summary = [`${targetState(row)} · ${row.clients} sessions`];
-        if (row.enabled === false)
-            summary.push('Enable restores existing grants without connecting.');
-        else if (row.enabled === true)
-            summary.push('Stop requests allocation release. Disable cuts off clients without revoking grants or stopping remote jobs.');
-        const actions = targetActions(row).map(label => {
-            const command = `target-${label.toLowerCase()}`;
-            return [label, () => this._run(`target:${row.name}`, c => c.ctl(command, '--', row.name))];
-        });
+        if (row.environment_of)
+            summary.push(`Environment of ${row.environment_of}`);
+        summary.push(targetHint(row));
+        if (row.enabled === true)
+            summary.push('Disable blocks access without revoking grants or stopping jobs.');
+        const actions = targetActions(row).map(([label, command]) =>
+            [label, () => this._run(`target:${row.name}`, c => c.ctl(command, '--', row.name))]);
         this._ask(row.name, summary.join('\n\n'), actions);
     }
 
@@ -172,6 +203,8 @@ export default class ComputeMCP extends Extension {
         const actions = [['Deny', verdict('deny')]];
         if (grant.length <= 280) {
             summary.push(grant);
+            if (this._hasSlurmAccess(row))
+                summary.push('Slurm allows one private job per target by default, plus the shared job. Use gatewayctl for custom limits.');
             actions.push(['Approve', verdict('approve')]);
         } else {
             summary.push('Long access list. Review and approve with gatewayctl.');
@@ -179,13 +212,24 @@ export default class ComputeMCP extends Extension {
         this._ask(`Enroll ${row.client_id}?`, summary.join('\n\n'), actions);
     }
 
+    _hasSlurmAccess(row) {
+        const targets = this._lists.targets.rows;
+        return !targets || targets.some(t => isSlurm(t) &&
+            (row.allow_all || row.targets.includes('*') || row.targets.includes(t.name)));
+    }
+
     _client(row) {
         const grant = accessText(row);
         const summary = [grant.length <= 280 ? grant : 'See gatewayctl for all targets.',
             `${row.session_count} sessions · ${row.token_fingerprint}`];
         const actions = [];
+        if (row.job_limits && this._hasSlurmAccess(row)) {
+            const limits = Object.entries(row.job_limits).map(([target, n]) => `${target}: ${n}`).join(', ');
+            summary.push('Private Slurm jobs per target: 1 by default.' +
+                (limits ? ` Overrides: ${limits.length <= 200 ? limits : 'see gatewayctl'}` : ''));
+        }
         if (row.can_revoke && !row.allow_all && /^sha256:[0-9a-f]{12}$/.test(row.token_fingerprint)) {
-            summary.push('Revoking closes this client’s sessions. It must enroll again.');
+            summary.push('Revoking closes sessions but does not cancel jobs. The client must enroll again.');
             actions.push(['Revoke', () => this._run(`client:${row.name}`,
                 c => c.ctl('client-revoke', '--fingerprint', row.token_fingerprint, '--', row.name))]);
         }

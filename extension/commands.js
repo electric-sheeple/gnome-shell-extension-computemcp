@@ -43,9 +43,9 @@ export class Commands {
 
     async ctl(command, ...args) {
         let timeout = WRITE_MS;
-        if (['status', 'clients', 'enrollments'].includes(command))
+        if (['status', 'clients', 'enrollments', 'job-list'].includes(command))
             timeout = READ_MS;
-        else if (['target-connect', 'target-refresh'].includes(command))
+        else if (['target-connect', 'target-refresh', 'target-open', 'target-shared'].includes(command))
             timeout = PROVISION_MS;
 
         const output = await this.#run(['computeMCP-gatewayctl', '--json', command, ...args], timeout);

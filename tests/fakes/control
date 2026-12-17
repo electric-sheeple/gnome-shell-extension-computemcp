@@ -24,20 +24,39 @@ if command == "status" and (home / "hang").exists():
 mutations = {
     "reload": [],
     "target-disable": ["--", "example-target"],
+    "target-open": ["--", "cluster.cpu"],
+    "target-shared": ["--", "cluster.gpu"],
+    "target-stop": ["--", "cluster.busy"],
     "approve": ["--", "012345abcdef"],
     "client-revoke": ["--fingerprint", "sha256:0123456789ab", "--", "example-client"],
 }
 if command in mutations:
     assert sys.argv[3:] == mutations[command]
     (home / command).touch()
+if command == "job-list":
+    assert not sys.argv[3:]
+    (home / command).touch()
 
 created = Path(__file__).stat().st_mtime
 print(json.dumps({
     "status": {"targets": [{
         "name": "example-target", "state": "connected", "clients": 0, "enabled": True,
+    }, {
+        "name": "cluster.cpu", "state": "disconnected", "clients": 0, "enabled": True,
+        "job_transport": "direct", "environment_of": "cluster", "shared_job_id": None,
+    }, {
+        "name": "cluster.gpu", "state": "connected", "clients": 0, "enabled": True,
+        "job_transport": "mux", "environment_of": "cluster", "shared_job_id": None,
+    }, {
+        "name": "cluster.busy", "state": "connected", "clients": 1, "enabled": True,
+        "job_transport": "mux", "environment_of": "cluster", "shared_job_id": "job-" + "0" * 32,
+    }]},
+    "job-list": {"jobs": [{
+        "target": "cluster.busy", "slurm_job_id": "321", "kind": "shared", "state": "pending",
     }]},
     "clients": {"clients": [{
-        "name": "example-client", "targets": ["example-target"], "allow_all": False,
+        "name": "example-client", "targets": ["cluster.cpu"], "allow_all": False,
+        "job_limits": {"cluster.cpu": 0},
         "token_fingerprint": "sha256:0123456789ab", "session_count": 0, "can_revoke": True,
     }]},
     "enrollments": {"pending": [{
@@ -51,5 +70,8 @@ print(json.dumps({
         "status": "approved", "targets": ["example-target"],
     },
     "target-disable": {},
+    "target-open": {},
+    "target-shared": {"job": {"state": "pending"}},
+    "target-stop": {},
     "client-revoke": {},
 }[command]))

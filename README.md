@@ -8,8 +8,9 @@ and clients, or jump to the configuration folder.
 
 1. Install the gateway and `computeMCP-gatewayctl` on the desktop host.
    Use [the access-controls branch](https://github.com/sliwowitz/computeMCP/tree/feat/gateway-access-controls)
-   for target enable/disable and client revocation. Older gateways without
-   those capabilities still support the other actions.
+   for target enable/disable and client revocation. Install the matching
+   CLI and gateway together. The menu detects multi-job Slurm targets from
+   gateway status.
 2. Check `systemctl --user status compute-mcp-gateway.service` and
    `computeMCP-gatewayctl --json status` as your desktop user. The extension
    looks in `~/.local/bin` and the session PATH. It uses the default
@@ -31,16 +32,25 @@ desktops still need hands-on validation.
 
 - **Gateway** starts, stops or restarts the user unit. Reload tells the
   running gateway to reread its configuration.
-- **Targets** shows connection state and session counts. Stop releases the
-  allocation but a client can reconnect. Disable disconnects everyone but
-  retains grants and leaves remote jobs alone. Enable restores
-  access without connecting. Use the CLI for interactive second factors.
+- **Targets** shows connections, named environments and session counts.
+  Stop runs the configured stop hook, if any. Disable blocks access to
+  that target without revoking grants or cancelling jobs. Enable restores
+  access without connecting.
+- **Multi-job Slurm targets** show route state, not job readiness. Open Route
+  logs in without submitting. Start Shared requests a shared allocation.
+  Refresh reattaches ready jobs. Detach leaves jobs running. For a second
+  factor, use `computeMCP-gatewayctl target-open --2fa TARGET`.
+- **Slurm Jobs** fetches a read-only snapshot of active shared and private
+  jobs only when opened. Disabled targets can show cached state. Use the
+  operator CLI for private submissions and cancellation.
 - **Enrollments** shows the source, request ID and requested access before
   approval or denial. Verify these with the requester. A wildcard grants
-  gateway administration, not just access to every target.
+  gateway administration, not just access to every target. Approval uses
+  the default of one private job per Slurm target. For other limits use
+  `computeMCP-gatewayctl approve REQUEST --job-limit TARGET=N`.
 - **Clients** shows grants and a short credential fingerprint. Revoke removes
-  a standard non-admin enrollment and closes its sessions. That client must
-  enroll again.
+  a standard non-admin enrollment and closes its sessions, not its jobs.
+  Do not reassign the client ID to someone else: job ownership persists.
 
 Disable, enable and revoke require a loopback connection and the gateway's
 local `operator.token`. The gateway owns all policy and persistence. No

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Jiri Vyskocil
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import {Gateway, accessText, decide, pendingRequests, targetActions, targetState} from '../extension/gateway.js';
+import {Gateway, accessText, decide, jobLabels, pendingRequests, targetActions, targetState} from '../extension/gateway.js';
 
 function equal(actual, expected) {
     if (JSON.stringify(actual) !== JSON.stringify(expected))
@@ -21,9 +21,30 @@ equal(accessText({targets: ['*']}).includes('administration'), true);
 equal(accessText({targets: []}), 'No targets');
 equal(targetState({enabled: false, state: 'connected'}), 'disabled');
 equal(targetState({awaiting_factor: true}), 'needs 2FA');
-equal(targetActions({enabled: false}), ['Enable']);
-equal(targetActions({state: 'connected', enabled: true}), ['Refresh', 'Stop', 'Disable']);
-equal(targetActions({state: 'disconnected'}), ['Connect', 'Stop']);
+const disable = ['Disable', 'target-disable'];
+const detach = ['Detach', 'target-stop'];
+const refresh = ['Refresh', 'target-refresh'];
+const stop = ['Stop', 'target-stop'];
+equal(targetActions({enabled: false}), [['Enable', 'target-enable']]);
+equal(targetActions({state: 'connected', enabled: true}), [refresh, stop, disable]);
+equal(targetActions({state: 'disconnected', sharing: 'shared'}), [['Connect', 'target-connect'], stop]);
+const route = {shared_job_id: null, enabled: true, state: 'connected'};
+equal(targetActions({...route, enabled: false}), [['Enable', 'target-enable']]);
+equal(targetActions({...route, state: 'disconnected'}), [['Open Route', 'target-open'], disable]);
+equal(targetActions({...route, state: 'disconnected', awaiting_factor: true}), [disable]);
+equal(targetActions(route), [['Start Shared', 'target-shared'], detach, disable]);
+equal(targetActions({...route, shared_job_id: 'existing'}), [refresh, detach, disable]);
+equal(jobLabels([
+    {target: 'cluster', kind: 'shared', state: 'pending', slurm_job_id: '413'},
+    {target: 'cluster.dev', kind: 'own', state: 'ready', owner: 'worker', slurm_job_id: '502'},
+    {target: 'cluster', kind: 'own', state: 'submission_unknown'},
+    {target: 'cluster', state: 'terminal'},
+    {target: 'bad\nname', state: 'ready'},
+]), [
+    'cluster #413 · shared · pending',
+    'cluster.dev #502 · private: worker · ready',
+    'cluster · private · submission unknown',
+]);
 
 for (const action of ['approve', 'deny']) {
     const calls = [];
@@ -49,11 +70,16 @@ for (const action of ['approve', 'deny']) {
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 const old = [];
 let reads = 0;
+let jobReads = 0;
 const commands = {
     async service() {
         return 'active';
     },
     async ctl(cmd) {
+        if (cmd === 'job-list') {
+            jobReads++;
+            return {jobs: [{target: 'gpu', kind: 'shared', state: 'starting'}]};
+        }
         if (cmd === 'clients')
             throw new Error('unavailable');
         if (cmd === 'enrollments')
@@ -75,6 +101,12 @@ equal(view.service, 'active');
 equal(view.clients, null);
 equal(view.pending, [pending]);
 equal(view.targets, undefined);
+equal(jobReads, 0);
+gateway.refreshJobs();
+gateway.refreshJobs();
+await tick();
+equal(view.jobs, ['gpu · shared · starting']);
+equal(jobReads, 1);
 
 const notify = message => notes.push(message);
 let finish;
@@ -91,6 +123,11 @@ equal(view.targets, [{name: 'new'}]);
 
 await gateway.run('build', async () => { throw new Error('Timeout.'); }, notify);
 equal(notes[2].includes('unknown'), true);
+await gateway.run('gpu', async () => ({job: {state: 'pending'}}), notify);
+equal(notes[3], 'Shared job: pending.');
+await gateway.run('gpu', async () => ({settings_conflict: true, job: {state: 'ready'}}), notify);
+equal(notes[4].includes('different settings'), true);
+equal(jobReads, 1);
 gateway.destroy();
 old.shift()({targets: []});
 await tick();

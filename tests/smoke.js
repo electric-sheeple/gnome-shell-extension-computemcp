@@ -50,8 +50,20 @@ export async function run() {
     item(gateway.menu, 'Reload').activate(null);
     await until(() => exists(home + '/reload'), 'Reload did not run');
 
+    menu.open();
+    const jobs = item(menu, 'Slurm Jobs');
+    await until(() => jobs.visible, 'Slurm section missing');
+    if (exists(home + '/job-list'))
+        throw new Error('Opening the panel polled the scheduler');
+    jobs.menu.open(false);
+    await until(() => item(jobs.menu, 'cluster.busy #321 · shared · pending'), 'Missing Slurm job');
+    menu.close();
+
     for (const [title, entry, action, command] of [
         ['Targets', 'example-target', 'Disable', 'target-disable'],
+        ['Targets', 'cluster.cpu · route disconnected', 'Open Route', 'target-open'],
+        ['Targets', 'cluster.gpu · route connected', 'Start Shared', 'target-shared'],
+        ['Targets', 'cluster.busy · route connected', 'Detach', 'target-stop'],
         ['Enrollments', 'example-request', 'Approve', 'approve'],
         ['Clients', 'example-client', 'Revoke', 'client-revoke'],
     ]) {
