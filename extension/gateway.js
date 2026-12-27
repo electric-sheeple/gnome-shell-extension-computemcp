@@ -19,6 +19,9 @@ export function accessText(row) {
     return row.targets.join(', ') || 'No targets';
 }
 
+// The gateway grants named targets only: no wildcard, and never administration.
+export const canApprove = row => row.targets.length > 0 && !row.targets.includes('*');
+
 export function targetState(target) {
     if (target.enabled === false)
         return 'disabled';
@@ -76,8 +79,9 @@ export async function decide(commands, row, action) {
         fresh.created_at !== row.created_at || fresh.targets.join() !== row.targets.join())
         throw new Error('Enrollment changed or expired. Refresh the menu.');
 
-    const result = await commands.ctl(action, '--', row.request_id);
     const approved = action === 'approve';
+    const grant = approved ? ['--access-target', row.targets.join()] : [];
+    const result = await commands.ctl(action, ...grant, '--', row.request_id);
     if (result.request_id !== row.request_id || result.status !== (approved ? 'approved' : 'denied') ||
         (approved && (result.client_id !== row.client_id || result.targets.join() !== row.targets.join())))
         throw new Error('Unexpected enrollment response.');

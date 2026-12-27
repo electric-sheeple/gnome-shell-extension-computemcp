@@ -27,7 +27,7 @@ mutations = {
     "target-open": ["--", "cluster.cpu"],
     "target-shared": ["--", "cluster.gpu"],
     "target-stop": ["--", "cluster.busy"],
-    "approve": ["--", "012345abcdef"],
+    "approve": ["--access-target", "example-target", "--", "012345abcdef"],
     "client-revoke": ["--fingerprint", "sha256:0123456789ab", "--", "example-client"],
 }
 if command in mutations:

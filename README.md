@@ -44,10 +44,10 @@ desktops still need hands-on validation.
   jobs only when opened. Disabled targets can show cached state. Use the
   operator CLI for private submissions and cancellation.
 - **Enrollments** shows the source, request ID and requested access before
-  approval or denial. Verify these with the requester. A wildcard grants
-  gateway administration, not just access to every target. Approval uses
-  the default of one private job per Slurm target. For other limits use
-  `computeMCP-gatewayctl approve REQUEST --job-limit TARGET=N`.
+  approval or denial. Verify these with the requester. Approve grants the
+  requested targets, but no Slurm queue or environment. For those, for other
+  limits and for a request without named targets (`*`) use
+  `computeMCP-gatewayctl approve REQUEST` with the `--access-*` options.
 - **Clients** shows grants and a short credential fingerprint. Revoke removes
   a standard non-admin enrollment and closes its sessions, not its jobs.
   Do not reassign the client ID to someone else: job ownership persists.

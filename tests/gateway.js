@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Jiri Vyskocil
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import {Gateway, accessText, decide, jobLabels, pendingRequests, targetActions, targetState} from '../extension/gateway.js';
+import {Gateway, accessText, canApprove, decide, jobLabels, pendingRequests, targetActions, targetState} from '../extension/gateway.js';
 
 function equal(actual, expected) {
     if (JSON.stringify(actual) !== JSON.stringify(expected))
@@ -9,7 +9,7 @@ function equal(actual, expected) {
 }
 
 const pending = {
-    request_id: '-review', client_id: 'sample', targets: ['build'], source: '::1',
+    request_id: '-review', client_id: 'sample', targets: ['build', 'test'], source: '::1',
     created_at: 123, expires_at: Date.now() / 1000 + 60, status: 'pending',
 };
 equal(pendingRequests([
@@ -19,6 +19,7 @@ equal(pendingRequests([
 ]), [pending]);
 equal(accessText({targets: ['*']}).includes('administration'), true);
 equal(accessText({targets: []}), 'No targets');
+equal([['build'], [], ['*'], ['build', '*']].map(targets => canApprove({targets})), [true, false, false, false]);
 equal(targetState({enabled: false, state: 'connected'}), 'disabled');
 equal(targetState({awaiting_factor: true}), 'needs 2FA');
 const disable = ['Disable', 'target-disable'];
@@ -56,7 +57,8 @@ for (const action of ['approve', 'deny']) {
         return {...pending, status: action === 'approve' ? 'approved' : 'denied'};
     }};
     await decide(commands, pending, action);
-    equal(calls, [['enrollments'], [action, '--', pending.request_id]]);
+    const grant = action === 'approve' ? ['--access-target', 'build,test'] : [];
+    equal(calls, [['enrollments'], [action, ...grant, '--', pending.request_id]]);
     for (const change of [{targets: ['*']}, {source: 'other'}, {status: 'denied'}, {client_id: 'other'}]) {
         calls.length = 0;
         snapshot = {...pending, ...change};

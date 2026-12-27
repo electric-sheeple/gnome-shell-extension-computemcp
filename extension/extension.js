@@ -14,7 +14,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import {Commands} from './commands.js';
-import {Gateway, accessText, decide, isSlurm, targetActions, targetState} from './gateway.js';
+import {Gateway, accessText, canApprove, decide, isSlurm, targetActions, targetState} from './gateway.js';
 
 const ICON = {
     active: 'network-server-symbolic',
@@ -201,13 +201,15 @@ export default class ComputeMCP extends Extension {
         const verdict = action => () =>
             this._run(`request:${row.request_id}`, c => decide(c, row, action));
         const actions = [['Deny', verdict('deny')]];
-        if (grant.length <= 280) {
+        if (grant.length > 280) {
+            summary.push('Long access list. Review and approve with gatewayctl.');
+        } else if (!canApprove(row)) {
+            summary.push(grant, 'Only named targets can be approved. Choose them with gatewayctl.');
+        } else {
             summary.push(grant);
             if (this._hasSlurmAccess(row))
-                summary.push('Slurm allows one private job per target by default, plus the shared job. Use gatewayctl for custom limits.');
+                summary.push('Approve grants no Slurm queue or environment. Use gatewayctl to grant them.');
             actions.push(['Approve', verdict('approve')]);
-        } else {
-            summary.push('Long access list. Review and approve with gatewayctl.');
         }
         this._ask(`Enroll ${row.client_id}?`, summary.join('\n\n'), actions);
     }

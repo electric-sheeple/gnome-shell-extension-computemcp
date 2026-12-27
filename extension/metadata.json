@@ -4,5 +4,5 @@
     "description": "Manage the local computeMCP gateway, targets and client access, and check Slurm jobs from the top bar.",
     "shell-version": ["46", "47", "48", "49", "50"],
     "url": "https://github.com/electric-sheeple/gnome-shell-extension-computemcp",
-    "version": 2
+    "version": 3
 }
