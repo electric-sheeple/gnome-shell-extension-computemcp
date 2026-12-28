@@ -6,11 +6,11 @@ and clients, or jump to the configuration folder.
 
 ## Install
 
-1. Install the gateway and `computeMCP-gatewayctl` on the desktop host.
-   Use [the access-controls branch](https://github.com/sliwowitz/computeMCP/tree/feat/gateway-access-controls)
-   for target enable/disable and client revocation. Install the matching
-   CLI and gateway together. The menu detects multi-job Slurm targets from
-   gateway status.
+1. Install the gateway and `computeMCP-gatewayctl` on the desktop host from the
+   `main` branch of [computeMCP](https://github.com/psychocoderHPC-bot/computeMCP#1-gateway-host---install).
+   The gateway needs `config-version = 2`. Install the matching CLI and
+   gateway together. The menu detects multi-job Slurm targets from gateway
+   status.
 2. Check `systemctl --user status compute-mcp-gateway.service` and
    `computeMCP-gatewayctl --json status` as your desktop user. The extension
    looks in `~/.local/bin` and the session PATH. It uses the default
